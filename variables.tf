@@ -42,7 +42,7 @@ variable "pub_azs" {
 
   # }
 
-  # variable env  {
-  #   type = string
-  # }
+ variable env  {
+     type = string
+ }
 
