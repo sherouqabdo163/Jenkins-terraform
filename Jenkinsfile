@@ -2,6 +2,10 @@
 pipeline {
     agent any
 
+    options {
+        disableConcurrentBuilds()
+    }
+
     parameters {
         choice(
             name: 'ENVIRONMENT',
@@ -33,9 +37,9 @@ pipeline {
                     mkdir -p "$WORKSPACE/bin"
                     cd "$WORKSPACE"
 
-                    echo "Installing Terraform..."
-
                     TERRAFORM_VERSION="1.14.3"
+
+                    echo "Installing Terraform..."
 
                     if ! command -v terraform >/dev/null 2>&1; then
                         curl -fsSLo terraform.zip \
@@ -61,11 +65,12 @@ pipeline {
                         rm -rf "$WORKSPACE/aws" "$WORKSPACE/awscliv2.zip"
                     fi
 
-                    echo "Checking installed tools..."
-
                     export PATH="$WORKSPACE/bin:$PATH"
 
+                    echo "Checking Terraform..."
                     terraform version
+
+                    echo "Checking AWS CLI..."
                     aws --version
                 '''
             }
@@ -92,20 +97,32 @@ pipeline {
 
         stage('Terraform Init') {
             steps {
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'aws-terraform-creds',
-                        usernameVariable: 'AWS_ACCESS_KEY_ID',
-                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
-                    )
-                ]) {
-                    sh '''
-                        set -e
-                        export PATH="$WORKSPACE/bin:$PATH"
+                sh '''
+                    set -e
+                    export PATH="$WORKSPACE/bin:$PATH"
 
-                        terraform init
-                    '''
-                }
+                    terraform init -input=false
+                '''
+            }
+        }
+
+        stage('Terraform Workspace') {
+            steps {
+                sh '''
+                    set -e
+                    export PATH="$WORKSPACE/bin:$PATH"
+
+                    echo "Selecting workspace: ${ENVIRONMENT}"
+
+                    terraform workspace select "$ENVIRONMENT" || \
+                    terraform workspace new "$ENVIRONMENT"
+
+                    echo "Current workspace:"
+                    terraform workspace show
+
+                    echo "Available workspaces:"
+                    terraform workspace list
+                '''
             }
         }
 
@@ -134,6 +151,7 @@ pipeline {
                         export PATH="$WORKSPACE/bin:$PATH"
 
                         terraform plan \
+                          -input=false \
                           -var-file="${ENVIRONMENT}.tfvars" \
                           -out=tfplan
                     '''
@@ -144,7 +162,7 @@ pipeline {
         stage('Approval') {
             steps {
                 input(
-                    message: "Approve Terraform Apply for ${params.ENVIRONMENT}?",
+                    message: "Review and approve Terraform Apply for ${params.ENVIRONMENT}?",
                     ok: 'Approve'
                 )
             }
@@ -163,7 +181,7 @@ pipeline {
                         set -e
                         export PATH="$WORKSPACE/bin:$PATH"
 
-                        terraform apply -auto-approve tfplan
+                        terraform apply -input=false -auto-approve tfplan
                     '''
                 }
             }
