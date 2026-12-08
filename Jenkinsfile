@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -5,38 +6,123 @@ pipeline {
         choice(
             name: 'ENVIRONMENT',
             choices: ['dev', 'stg', 'prod'],
-            description: 'Select the environment'
+            description: 'Select Terraform environment'
         )
     }
 
+    environment {
+        AWS_DEFAULT_REGION = 'eu-central-1'
+        TF_IN_AUTOMATION = 'true'
+    }
+
     stages {
-        stage('Getting Repo files') {
+
+        stage('Install Tools') {
+            steps {
+                sh '''
+                    set -e
+
+                    mkdir -p $WORKSPACE/bin
+                    export PATH="$WORKSPACE/bin:$PATH"
+
+                    if ! command -v terraform >/dev/null 2>&1; then
+                        echo "Installing Terraform..."
+                        TERRAFORM_VERSION="1.14.3"
+
+                        curl -fsSLo terraform.zip \
+                          "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip"
+
+                        unzip -o terraform.zip -d "$WORKSPACE/bin"
+                        rm terraform.zip
+                    fi
+
+                    terraform version
+                '''
+            }
+        }
+
+        stage('Checkout') {
             steps {
                 git branch: 'main',
-                    url: 'https://github.com/MohamedMagdy840/jenkins-helloworld.git'
+                    url: 'https://github.com/sherouqabdo163/Jenkins-terraform.git'
             }
         }
 
-        stage('Hello World') {
+        stage('Terraform Init') {
             steps {
-                echo "Hello World from trigger ${params.ENVIRONMENT}"
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'aws-terraform-creds',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    sh '''
+                        export PATH="$WORKSPACE/bin:$PATH"
+                        terraform init
+                    '''
+                }
             }
         }
 
-        stage('Hello Jenkins') {
+        stage('Terraform Validate') {
             steps {
-                echo "Hello Jenkins from ${params.ENVIRONMENT}"
+                sh '''
+                    export PATH="$WORKSPACE/bin:$PATH"
+                    terraform validate
+                '''
+            }
+        }
+
+        stage('Terraform Plan') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'aws-terraform-creds',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    sh """
+                        export PATH="$WORKSPACE/bin:$PATH"
+                        terraform plan -var-file=${params.ENVIRONMENT}.tfvars -out=tfplan
+                    """
+                }
+            }
+        }
+
+        stage('Approval') {
+            steps {
+                input message: "Approve Terraform Apply for ${params.ENVIRONMENT}?",
+                      ok: 'Approve'
+            }
+        }
+
+        stage('Terraform Apply') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'aws-terraform-creds',
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    sh '''
+                        export PATH="$WORKSPACE/bin:$PATH"
+                        terraform apply -auto-approve tfplan
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'Pipeline completed successfully!'
+            echo 'Terraform pipeline completed successfully!'
         }
 
         failure {
-            echo 'Pipeline failed!'
+            echo 'Terraform pipeline failed!'
         }
     }
 }
