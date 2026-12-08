@@ -1,0 +1,6 @@
+cidr_block = "172.18.0.0/16"
+pub_cidr_block1 = "172.18.1.0/24"
+pub_cidr_block2 = "172.18.3.0/24"
+priv_cidr_block1 = "172.18.2.0/24"
+priv_cidr_block2 = "172.18.4.0/24"
+env = "prod"
