@@ -13,3 +13,5 @@ sub_priv_cidr_list = [
 
 pub_azs = ["eu-central-1a", "eu-central-1b"]
 priv_azs = ["eu-central-1a", "eu-central-1b"]
+
+env='prod"
